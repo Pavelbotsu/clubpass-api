@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: clubpass
+          POSTGRES_USER: clubpass
+          POSTGRES_PASSWORD: clubpass
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U clubpass -d clubpass"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      SECRET_KEY: ci-only-not-a-secret
+      DATABASE_URL: postgres://clubpass:clubpass@127.0.0.1:5432/clubpass
+      # Celery runs tasks eagerly in tests, so no Redis service is needed; settings still require the URL.
+      CELERY_BROKER_URL: redis://127.0.0.1:6379/0
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: "0.13.10"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Check formatting
+        run: uv run ruff format --check .
+
+      - name: Type check
+        run: uv run mypy .
+
+      - name: Check for missing migrations
+        run: uv run python manage.py makemigrations --check --dry-run
+
+      - name: Test
+        run: uv run pytest --cov=apps --cov-report=term-missing
