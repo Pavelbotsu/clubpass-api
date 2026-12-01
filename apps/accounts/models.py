@@ -13,6 +13,10 @@ class UserManager(BaseUserManager["User"]):
         # AbstractUser.clean() also calls this, so admin forms get the same normalization.
         return super().normalize_email(email).lower()
 
+    def get_by_natural_key(self, username: str | None) -> "User":
+        # Django's login backend looks users up here; normalize so "Ann@x.com" can log in.
+        return self.get(email=self.normalize_email(username))
+
     def create_user(self, email: str, password: str | None = None, **extra_fields: Any) -> "User":
         extra_fields.setdefault("is_staff", False)
         extra_fields.setdefault("is_superuser", False)

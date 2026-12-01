@@ -1,6 +1,17 @@
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
+from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import AccessToken
+
+from apps.accounts.models import User
+
+
+def api_client_for(user: User) -> APIClient:
+    """An API client that sends a real JWT, so tests go through the actual auth layer."""
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(user)}")
+    return client
 
 
 def count_queries(client: Client, url: str) -> int:
