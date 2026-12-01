@@ -5,6 +5,8 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.accounts.models import User
+from apps.clubs.models import Club
+from tests.factories import ClubMembershipFactory
 
 
 def api_client_for(user: User) -> APIClient:
@@ -12,6 +14,12 @@ def api_client_for(user: User) -> APIClient:
     client = APIClient()
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(user)}")
     return client
+
+
+def api_client_with_role(club: Club, role: str) -> APIClient:
+    """A new user with the given role in the club, logged in."""
+    membership = ClubMembershipFactory.create(club=club, role=role)
+    return api_client_for(membership.user)
 
 
 def count_queries(client: Client, url: str) -> int:

@@ -6,6 +6,7 @@ from django.http import HttpRequest
 from django_stubs_ext import WithAnnotations
 
 from .models import Club, ClubMembership, MembershipRole
+from .services import change_member_role
 
 
 class MemberCount(TypedDict):
@@ -46,11 +47,17 @@ class ClubMembershipAdmin(admin.ModelAdmin[ClubMembership]):
 
     @admin.action(description="Promote selected members to admin")
     def promote_to_admin(self, request: HttpRequest, queryset: QuerySet[ClubMembership]) -> None:
-        # Owners are skipped: changing the owner is an ownership transfer, not a promotion.
-        updated = queryset.exclude(role=MembershipRole.OWNER).update(role=MembershipRole.ADMIN)
-        self.message_user(request, f"{updated} membership(s) promoted to admin.")
+        self._change_roles(request, queryset, MembershipRole.ADMIN)
 
     @admin.action(description="Demote selected admins to member")
     def demote_to_member(self, request: HttpRequest, queryset: QuerySet[ClubMembership]) -> None:
-        updated = queryset.exclude(role=MembershipRole.OWNER).update(role=MembershipRole.MEMBER)
-        self.message_user(request, f"{updated} membership(s) demoted to member.")
+        self._change_roles(request, queryset, MembershipRole.MEMBER)
+
+    def _change_roles(
+        self, request: HttpRequest, queryset: QuerySet[ClubMembership], role: str
+    ) -> None:
+        # Owners are skipped: changing the owner is an ownership transfer, not a role change.
+        memberships = list(queryset.exclude(role=MembershipRole.OWNER))
+        for membership in memberships:
+            change_member_role(membership=membership, role=role)
+        self.message_user(request, f"{len(memberships)} membership(s) changed to {role}.")
