@@ -27,6 +27,7 @@ INSTALLED_APPS = [
     "apps.accounts",
     "apps.clubs",
     "apps.billing",
+    "apps.events",
 ]
 
 MIDDLEWARE = [

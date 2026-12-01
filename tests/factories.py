@@ -13,6 +13,7 @@ from apps.billing.models import (
     SubscriptionStatus,
 )
 from apps.clubs.models import Club, ClubMembership, MembershipRole
+from apps.events.models import Event, EventKind, Registration, Result
 
 
 class UserFactory(factory.django.DjangoModelFactory[User]):
@@ -81,3 +82,29 @@ class StripeEventFactory(factory.django.DjangoModelFactory[StripeEvent]):
     stripe_event_id = factory.Sequence(lambda n: f"evt_test_{n}")
     event_type = "invoice.paid"
     payload = factory.LazyFunction(dict)
+
+
+class EventFactory(factory.django.DjangoModelFactory[Event]):
+    class Meta:
+        model = Event
+
+    club = factory.SubFactory(ClubFactory)
+    title = factory.Sequence(lambda n: f"Event {n}")
+    kind = EventKind.RACE
+    starts_at = factory.LazyFunction(lambda: timezone.now() + timedelta(days=7))
+
+
+class RegistrationFactory(factory.django.DjangoModelFactory[Registration]):
+    class Meta:
+        model = Registration
+
+    event = factory.SubFactory(EventFactory)
+    user = factory.SubFactory(UserFactory)
+
+
+class ResultFactory(factory.django.DjangoModelFactory[Result]):
+    class Meta:
+        model = Result
+
+    registration = factory.SubFactory(RegistrationFactory)
+    time_ms = 3_600_000
