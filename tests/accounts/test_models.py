@@ -29,7 +29,7 @@ def test_create_user_without_email_raises() -> None:
 
 
 def test_create_user_rejects_email_differing_only_in_case() -> None:
-    UserFactory(email="ann@example.com")
+    UserFactory.create(email="ann@example.com")
 
     with pytest.raises(IntegrityError):
         User.objects.create_user(email="ANN@example.com")
@@ -62,6 +62,6 @@ def test_create_superuser_with_is_superuser_false_raises() -> None:
 
 
 def test_user_str_returns_email() -> None:
-    user = UserFactory(email="ann@example.com")
+    user = UserFactory.create(email="ann@example.com")
 
     assert str(user) == "ann@example.com"
