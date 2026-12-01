@@ -6,7 +6,9 @@ Membership and billing API for amateur sports clubs. Clubs sell membership plans
 **Stack:** Python 3.12, Django 5.2 LTS, Django REST Framework, PostgreSQL 16, Redis 7, Celery,
 Stripe (test mode), Docker Compose, GitHub Actions.
 
-> Work in progress. Implemented so far: project scaffold and a custom user model with email login.
+> Work in progress. Implemented so far: project scaffold, custom user model with email login,
+> and the domain models (clubs, billing, events) with database constraints and Django Admin.
+> The REST API comes next.
 
 ## Run locally
 
@@ -42,5 +44,8 @@ uv run mypy .
 ```
 config/          settings (base, dev, test), urls, celery app
 apps/accounts/   custom User model, email login
+apps/clubs/      Club, ClubMembership (owner / admin / member role per club)
+apps/billing/    MembershipPlan, Subscription, Payment, StripeEvent
+apps/events/     Event, Registration, Result
 tests/           pytest tests, mirrors apps/, factory_boy factories
 ```
