@@ -6,6 +6,7 @@ api_v1_patterns = [
     path("auth/", include("apps.accounts.api.urls")),
     path("clubs/", include("apps.clubs.api.urls")),
     path("clubs/<slug:club_slug>/plans/", include("apps.billing.api.urls")),
+    path("clubs/<slug:club_slug>/events/", include("apps.events.api.urls")),
 ]
 
 urlpatterns = [
