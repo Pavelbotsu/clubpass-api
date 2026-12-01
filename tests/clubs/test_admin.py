@@ -1,20 +1,12 @@
 import pytest
-from django.db import connection
 from django.test import Client
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from apps.clubs.models import MembershipRole
 from tests.factories import ClubMembershipFactory
+from tests.helpers import count_queries
 
 pytestmark = pytest.mark.django_db
-
-
-def _count_queries(client: Client, url: str) -> int:
-    with CaptureQueriesContext(connection) as context:
-        response = client.get(url)
-    assert response.status_code == 200
-    return len(context.captured_queries)
 
 
 @pytest.mark.parametrize("model_name", ["club", "clubmembership"])
@@ -32,12 +24,12 @@ def test_changelist_query_count_does_not_grow_with_rows(
 ) -> None:
     url = reverse(f"admin:clubs_{model_name}_changelist")
     ClubMembershipFactory.create()
-    _count_queries(admin_client, url)  # warm-up: first request fills per-process caches
-    queries_with_one_row = _count_queries(admin_client, url)
+    count_queries(admin_client, url)  # warm-up: first request fills per-process caches
+    queries_with_one_row = count_queries(admin_client, url)
 
     ClubMembershipFactory.create_batch(3)
 
-    assert _count_queries(admin_client, url) == queries_with_one_row
+    assert count_queries(admin_client, url) == queries_with_one_row
 
 
 def test_promote_to_admin_action_skips_owners(admin_client: Client) -> None:

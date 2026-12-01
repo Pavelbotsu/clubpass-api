@@ -26,6 +26,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "apps.accounts",
     "apps.clubs",
+    "apps.billing",
 ]
 
 MIDDLEWARE = [
