@@ -1,3 +1,5 @@
+from typing import cast
+
 from django.db.models import QuerySet
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
@@ -7,11 +9,12 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.models import User
 from apps.billing import selectors, services
 from apps.billing.models import MembershipPlan
 from apps.clubs.api.permissions import ClubScopedMixin, IsClubAdminOrOwner
 
-from .serializers import PlanSerializer, PlanUpdateSerializer
+from .serializers import CheckoutSessionSerializer, PlanSerializer, PlanUpdateSerializer
 
 
 class PlanListCreateView(ClubScopedMixin, generics.ListAPIView[MembershipPlan]):
@@ -44,3 +47,13 @@ class PlanDetailView(ClubScopedMixin, APIView):
         serializer.is_valid(raise_exception=True)
         plan = services.update_plan(plan=plan, **serializer.validated_data)
         return Response(PlanSerializer(plan).data)
+
+
+class CheckoutView(ClubScopedMixin, APIView):
+    """Start paying for a plan: returns the Stripe Checkout page to send the user to."""
+
+    @extend_schema(request=None, responses={201: CheckoutSessionSerializer})
+    def post(self, request: Request, club_slug: str, plan_id: int) -> Response:
+        plan = get_object_or_404(MembershipPlan, pk=plan_id, club=self.get_club())
+        checkout_url = services.start_checkout(user=cast(User, request.user), plan=plan)
+        return Response({"checkout_url": checkout_url}, status=status.HTTP_201_CREATED)

@@ -3,9 +3,18 @@ from pathlib import Path
 
 import django_stubs_ext
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 # Lets Django classes take type parameters at runtime (e.g. UserAdmin[User]) for strict mypy.
 django_stubs_ext.monkeypatch()
+
+
+def ensure_stripe_test_key(key: str) -> str:
+    # ClubPass is a portfolio project: refuse to start with a live Stripe key.
+    if not key.startswith("sk_test_"):
+        raise ImproperlyConfigured("STRIPE_SECRET_KEY must be a test key (sk_test_...).")
+    return key
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -106,6 +115,16 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }
+
+STRIPE_SECRET_KEY = ensure_stripe_test_key(env("STRIPE_SECRET_KEY"))
+STRIPE_WEBHOOK_SECRET: str = env("STRIPE_WEBHOOK_SECRET")
+# Where Stripe Checkout sends the user back. A real frontend would own these pages.
+CHECKOUT_SUCCESS_URL: str = env(
+    "CHECKOUT_SUCCESS_URL", default="http://127.0.0.1:8000/checkout/success/"
+)
+CHECKOUT_CANCEL_URL: str = env(
+    "CHECKOUT_CANCEL_URL", default="http://127.0.0.1:8000/checkout/cancel/"
+)
 
 CELERY_BROKER_URL: str = env("CELERY_BROKER_URL")
 CELERY_TASK_ALWAYS_EAGER = False

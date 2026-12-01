@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import PlanDetailView, PlanListCreateView
+from .views import CheckoutView, PlanDetailView, PlanListCreateView
 
 app_name = "billing"
 
@@ -8,4 +8,5 @@ app_name = "billing"
 urlpatterns = [
     path("", PlanListCreateView.as_view(), name="plan-list"),
     path("<int:plan_id>/", PlanDetailView.as_view(), name="plan-detail"),
+    path("<int:plan_id>/checkout/", CheckoutView.as_view(), name="plan-checkout"),
 ]

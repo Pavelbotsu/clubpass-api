@@ -29,6 +29,8 @@ jobs:
       DATABASE_URL: postgres://clubpass:clubpass@127.0.0.1:5432/clubpass
       # Celery runs tasks eagerly in tests, so no Redis service is needed; settings still require the URL.
       CELERY_BROKER_URL: redis://127.0.0.1:6379/0
+      STRIPE_SECRET_KEY: sk_test_ci_dummy
+      STRIPE_WEBHOOK_SECRET: whsec_ci_dummy
 
     steps:
       - uses: actions/checkout@v7

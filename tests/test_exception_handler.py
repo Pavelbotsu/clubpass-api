@@ -1,3 +1,4 @@
+import stripe
 from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import Http404
@@ -57,3 +58,12 @@ def test_django_permission_denied_is_wrapped() -> None:
 
 def test_unexpected_exception_is_left_to_django() -> None:
     assert exception_handler(RuntimeError("boom"), {}) is None
+
+
+def test_stripe_error_becomes_502_without_leaking_details() -> None:
+    response = exception_handler(stripe.APIConnectionError("secret internal detail"), {})
+
+    assert response is not None
+    assert response.status_code == 502
+    assert response.data["error"]["code"] == "payment_provider_error"
+    assert "secret internal detail" not in str(response.data)

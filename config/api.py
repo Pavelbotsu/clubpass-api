@@ -1,10 +1,14 @@
+import logging
 from typing import Any
 
+import stripe
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import status
 from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_exception_handler
+
+logger = logging.getLogger(__name__)
 
 
 def _error(code: str, message: str, details: Any) -> dict[str, Any]:
@@ -19,6 +23,14 @@ def exception_handler(exc: Exception, context: dict[str, Any]) -> Response | Non
         return Response(
             _error(exc.code or "invalid", exc.messages[0], {}),
             status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # Stripe failing is not our bug: answer 502 and keep Stripe's details in the server log.
+    if isinstance(exc, stripe.StripeError):
+        logger.exception("Stripe request failed")
+        return Response(
+            _error("payment_provider_error", "The payment provider is not available.", {}),
+            status=status.HTTP_502_BAD_GATEWAY,
         )
 
     response = drf_exception_handler(exc, context)

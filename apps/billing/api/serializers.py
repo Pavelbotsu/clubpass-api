@@ -26,3 +26,7 @@ class PlanUpdateSerializer(serializers.ModelSerializer[MembershipPlan]):
     class Meta:
         model = MembershipPlan
         fields = ("name", "description", "is_active")
+
+
+class CheckoutSessionSerializer(serializers.Serializer[None]):
+    checkout_url = serializers.URLField()

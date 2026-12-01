@@ -76,6 +76,10 @@ class SubscriptionStatus(models.TextChoices):
     CANCELED = "canceled", "Canceled"
 
 
+# "Live" means the user still holds the subscription: at most one per user per club.
+LIVE_SUBSCRIPTION_STATUSES = (SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE)
+
+
 class Subscription(models.Model):
     # PROTECT everywhere: billing history must outlive users, plans and clubs.
     user = models.ForeignKey(
@@ -105,9 +109,7 @@ class Subscription(models.Model):
             # Incomplete is left out so an abandoned checkout never blocks a new one.
             models.UniqueConstraint(
                 fields=("user", "club"),
-                condition=models.Q(
-                    status__in=[SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE]
-                ),
+                condition=models.Q(status__in=LIVE_SUBSCRIPTION_STATUSES),
                 name="billing_subscription_one_live_per_user_club",
             ),
         )

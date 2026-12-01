@@ -1,9 +1,11 @@
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
+from apps.accounts.models import User
 from apps.clubs.models import Club
 
-from .models import MembershipPlan
+from . import stripe_gateway
+from .models import LIVE_SUBSCRIPTION_STATUSES, MembershipPlan, Subscription
 
 
 def _plan_name_taken() -> ValidationError:
@@ -56,3 +58,56 @@ def update_plan(
     except IntegrityError as error:
         raise _plan_name_taken() from error
     return plan
+
+
+def start_checkout(*, user: User, plan: MembershipPlan) -> str:
+    """Create a Stripe Checkout Session for the plan and return its URL.
+
+    No local Subscription is created here: it appears when Stripe confirms it by webhook.
+    """
+    if not plan.is_active:
+        raise ValidationError("This plan is no longer available.", code="plan_inactive")
+    if Subscription.objects.filter(
+        user=user, club_id=plan.club_id, status__in=LIVE_SUBSCRIPTION_STATUSES
+    ).exists():
+        raise ValidationError(
+            "You already have a subscription in this club.", code="already_subscribed"
+        )
+    return stripe_gateway.create_checkout_session(
+        customer_id=_ensure_stripe_customer(user),
+        price_id=_ensure_stripe_price(plan),
+        metadata={"user_id": str(user.pk), "plan_id": str(plan.pk)},
+    )
+
+
+@transaction.atomic
+def _ensure_stripe_customer(user: User) -> str:
+    # Lock the row and check again, so two parallel checkouts create one Stripe customer.
+    locked_user = User.objects.select_for_update().get(pk=user.pk)
+    if not locked_user.stripe_customer_id:
+        locked_user.stripe_customer_id = stripe_gateway.create_customer(
+            email=locked_user.email, user_id=locked_user.pk
+        )
+        locked_user.save(update_fields=["stripe_customer_id"])
+    return locked_user.stripe_customer_id
+
+
+@transaction.atomic
+def _ensure_stripe_price(plan: MembershipPlan) -> str:
+    # Same pattern as the customer: one Stripe Price per plan, created on first checkout.
+    # of=("self",): lock only the plan row, not the joined club row.
+    locked_plan = (
+        MembershipPlan.objects.select_for_update(of=("self",))
+        .select_related("club")
+        .get(pk=plan.pk)
+    )
+    if not locked_plan.stripe_price_id:
+        locked_plan.stripe_price_id = stripe_gateway.create_price(
+            product_name=str(locked_plan),
+            unit_amount=locked_plan.price_cents,
+            currency=locked_plan.currency,
+            interval=locked_plan.interval,
+            plan_id=locked_plan.pk,
+        )
+        locked_plan.save(update_fields=["stripe_price_id", "updated_at"])
+    return locked_plan.stripe_price_id

@@ -46,6 +46,8 @@ class User(AbstractUser):
     # Log in with email: drop the inherited username column entirely.
     username = None  # type: ignore[assignment]
     email = models.EmailField(unique=True)
+    # Created on the first checkout and reused, so one person is one Stripe customer.
+    stripe_customer_id = models.CharField(max_length=255, blank=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: ClassVar[list[str]] = []
@@ -54,6 +56,13 @@ class User(AbstractUser):
 
     class Meta:
         ordering = ("email",)
+        constraints = (
+            models.UniqueConstraint(
+                fields=("stripe_customer_id",),
+                condition=~models.Q(stripe_customer_id=""),
+                name="accounts_user_unique_stripe_customer_id",
+            ),
+        )
 
     def __str__(self) -> str:
         return self.email
