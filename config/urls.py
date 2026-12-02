@@ -1,12 +1,15 @@
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import URLPattern, URLResolver, include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
-api_v1_patterns = [
+from apps.billing.api.views import StripeWebhookView
+
+api_v1_patterns: list[URLPattern | URLResolver] = [
     path("auth/", include("apps.accounts.api.urls")),
     path("clubs/", include("apps.clubs.api.urls")),
     path("clubs/<slug:club_slug>/plans/", include("apps.billing.api.urls")),
     path("clubs/<slug:club_slug>/events/", include("apps.events.api.urls")),
+    path("billing/webhooks/stripe/", StripeWebhookView.as_view(), name="stripe-webhook"),
 ]
 
 urlpatterns = [

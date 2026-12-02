@@ -54,3 +54,15 @@ def transfer_ownership(*, club: Club, new_owner_id: int) -> ClubMembership:
     new_owner.role = MembershipRole.OWNER
     new_owner.save(update_fields=["role"])
     return new_owner
+
+
+def add_member(*, user: User, club: Club) -> None:
+    """Give a subscriber the member role. Owners and admins keep their higher role."""
+    ClubMembership.objects.get_or_create(
+        user=user, club=club, defaults={"role": MembershipRole.MEMBER}
+    )
+
+
+def remove_member(*, user: User, club: Club) -> None:
+    """Take the member role away when a subscription ends. Owners and admins are untouched."""
+    ClubMembership.objects.filter(user=user, club=club, role=MembershipRole.MEMBER).delete()

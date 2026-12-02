@@ -1,11 +1,29 @@
+import logging
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from typing import Any
+
+import stripe
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.clubs.models import Club
+from apps.clubs.services import add_member, remove_member
 
 from . import stripe_gateway
-from .models import LIVE_SUBSCRIPTION_STATUSES, MembershipPlan, Subscription
+from .models import (
+    LIVE_SUBSCRIPTION_STATUSES,
+    MembershipPlan,
+    Payment,
+    PaymentStatus,
+    StripeEvent,
+    Subscription,
+    SubscriptionStatus,
+)
+
+logger = logging.getLogger(__name__)
 
 
 def _plan_name_taken() -> ValidationError:
@@ -111,3 +129,148 @@ def _ensure_stripe_price(plan: MembershipPlan) -> str:
         )
         locked_plan.save(update_fields=["stripe_price_id", "updated_at"])
     return locked_plan.stripe_price_id
+
+
+# Webhooks
+
+SUBSCRIPTION_EVENT_TYPES = frozenset(
+    {
+        "customer.subscription.created",
+        "customer.subscription.updated",
+        "customer.subscription.deleted",
+    }
+)
+INVOICE_EVENT_STATUSES = {
+    "invoice.paid": PaymentStatus.SUCCEEDED,
+    "invoice.payment_failed": PaymentStatus.FAILED,
+}
+# Stripe has more statuses than we store. Anything missing here (trialing, paused) is ignored.
+STRIPE_TO_LOCAL_STATUS = {
+    "incomplete": SubscriptionStatus.INCOMPLETE,
+    "active": SubscriptionStatus.ACTIVE,
+    "past_due": SubscriptionStatus.PAST_DUE,
+    "canceled": SubscriptionStatus.CANCELED,
+    "incomplete_expired": SubscriptionStatus.CANCELED,
+    "unpaid": SubscriptionStatus.PAST_DUE,
+}
+
+
+class SubscriptionNotSyncedError(Exception):
+    """An invoice arrived before its subscription. Failing makes Stripe retry later."""
+
+
+def _from_timestamp(value: int | None) -> datetime | None:
+    return None if value is None else datetime.fromtimestamp(value, tz=UTC)
+
+
+@transaction.atomic
+def handle_stripe_event(*, event: stripe.Event) -> bool:
+    """Process a verified Stripe event once. Returns False for a duplicate delivery.
+
+    Recording the event and handling it share one transaction: if handling fails, the record
+    is rolled back too, the webhook answers 500 and Stripe's retry gets a clean second chance.
+    """
+    try:
+        with transaction.atomic():
+            record = StripeEvent.objects.create(
+                stripe_event_id=event.id, event_type=event.type, payload=event.to_dict()
+            )
+    except IntegrityError:
+        # Seen before: the unique index on stripe_event_id is the idempotency check.
+        return False
+
+    if event.type in SUBSCRIPTION_EVENT_TYPES:
+        sync_subscription(stripe_subscription_id=event.data.object["id"])
+    elif event.type in INVOICE_EVENT_STATUSES:
+        record_invoice(
+            invoice=event.data.object.to_dict(), status=INVOICE_EVENT_STATUSES[event.type]
+        )
+
+    record.processed_at = timezone.now()
+    record.save(update_fields=["processed_at"])
+    return True
+
+
+def sync_subscription(*, stripe_subscription_id: str) -> Subscription | None:
+    """Copy a subscription's current state from Stripe into the database.
+
+    It re-fetches instead of trusting the event body, because Stripe may deliver events out
+    of order: an old "updated" event must not overwrite a newer state.
+    """
+    remote = stripe_gateway.retrieve_subscription(stripe_subscription_id)
+    status = STRIPE_TO_LOCAL_STATUS.get(remote.status)
+    if status is None:
+        logger.warning("Ignoring subscription %s with status %s", remote.id, remote.status)
+        return None
+
+    subscription = (
+        Subscription.objects.select_for_update()
+        .filter(stripe_subscription_id=stripe_subscription_id)
+        .first()
+    )
+    if subscription is None:
+        subscription = _new_subscription_from_metadata(remote)
+        if subscription is None:
+            return None
+
+    subscription.status = status
+    # Since Stripe API 2025-03-31 the billing period lives on the subscription items.
+    subscription.current_period_end = _from_timestamp(remote.items.data[0].current_period_end)
+    subscription.cancel_at_period_end = remote.cancel_at_period_end
+    subscription.canceled_at = _from_timestamp(remote.canceled_at)
+    subscription.save()
+
+    if status == SubscriptionStatus.ACTIVE:
+        add_member(user=subscription.user, club=subscription.club)
+    elif status == SubscriptionStatus.CANCELED:
+        remove_member(user=subscription.user, club=subscription.club)
+    return subscription
+
+
+def _new_subscription_from_metadata(remote: stripe.Subscription) -> Subscription | None:
+    # Our checkout puts user_id and plan_id into the subscription metadata.
+    metadata = remote.metadata.to_dict()
+    if "user_id" not in metadata or "plan_id" not in metadata:
+        # Created outside ClubPass (for example in the Stripe dashboard): not ours to track.
+        logger.warning("Subscription %s has no ClubPass metadata", remote.id)
+        return None
+    plan = MembershipPlan.objects.get(pk=int(metadata["plan_id"]))
+    return Subscription(
+        user_id=int(metadata["user_id"]),
+        plan=plan,
+        club_id=plan.club_id,
+        stripe_subscription_id=remote.id,
+    )
+
+
+def record_invoice(*, invoice: Mapping[str, Any], status: str) -> None:
+    """Save one Payment per Stripe invoice; a retried invoice updates its existing row."""
+    # Since Stripe API 2025-03-31 the subscription id sits under parent.subscription_details.
+    details = (invoice.get("parent") or {}).get("subscription_details") or {}
+    stripe_subscription_id = details.get("subscription")
+    if stripe_subscription_id is None:
+        return  # A one-off invoice, not a membership payment.
+
+    subscription = Subscription.objects.filter(
+        stripe_subscription_id=stripe_subscription_id
+    ).first()
+    if subscription is None:
+        raise SubscriptionNotSyncedError(stripe_subscription_id)
+
+    existing = Payment.objects.filter(stripe_invoice_id=invoice["id"]).first()
+    if existing is not None and existing.status == PaymentStatus.SUCCEEDED:
+        return  # A late "payment_failed" must not undo a payment that already went through.
+
+    succeeded = status == PaymentStatus.SUCCEEDED
+    Payment.objects.update_or_create(
+        stripe_invoice_id=invoice["id"],
+        defaults={
+            "subscription": subscription,
+            "amount_cents": invoice["amount_paid"] if succeeded else invoice["amount_due"],
+            "currency": invoice["currency"],
+            "status": status,
+            "paid_at": (
+                _from_timestamp(invoice["status_transitions"]["paid_at"]) if succeeded else None
+            ),
+        },
+    )
