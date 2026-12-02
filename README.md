@@ -7,8 +7,8 @@ Membership and billing API for amateur sports clubs. Clubs sell membership plans
 Stripe (test mode), Docker Compose, GitHub Actions.
 
 > Work in progress. Implemented so far: domain models with database constraints, Django Admin,
-> and the REST API for accounts, clubs, plans, events and registrations.
-> Stripe payments, Celery tasks and the leaderboard come next.
+> the REST API for accounts, clubs, plans, events and registrations, and Stripe subscriptions
+> (Checkout and webhooks). Celery tasks and the leaderboard come next.
 
 ## Run locally
 
@@ -44,16 +44,47 @@ docs needs a JWT: `Authorization: Bearer <access token>`. Lists are paginated (2
 | POST | `clubs/{slug}/transfer-ownership/` | owner |
 | GET, POST | `clubs/{slug}/plans/` | GET: logged in, POST: owner or admin |
 | PATCH | `clubs/{slug}/plans/{id}/` | owner or admin |
+| POST | `clubs/{slug}/plans/{id}/checkout/` | logged in (returns a Stripe Checkout URL) |
 | GET, POST | `clubs/{slug}/events/?kind=race&upcoming=true` | GET: logged in, POST: owner or admin |
 | GET, PATCH | `clubs/{slug}/events/{id}/` | GET: logged in, PATCH: owner or admin |
 | GET | `clubs/{slug}/events/{id}/registrations/` | owner or admin |
 | POST, DELETE | `clubs/{slug}/events/{id}/registration/` | logged in (register or cancel yourself) |
+| POST | `billing/webhooks/stripe/` | Stripe only (checked by signature, not login) |
 
 Every error has the same shape:
 
 ```json
 {"error": {"code": "subscription_required", "message": "...", "details": {}}}
 ```
+
+## Stripe (test mode)
+
+The app refuses to start with anything but a test key (`sk_test_...`). Payment flow:
+
+1. `POST .../plans/{id}/checkout/` creates the Stripe customer and price on first use and
+   returns a Checkout URL.
+2. The user pays on Stripe's page.
+3. Stripe calls the webhook. Each event is stored in `StripeEvent` (unique event id) in the same
+   transaction as its handling, so a repeated event is skipped and a failed one is retried.
+   Subscription events re-fetch the subscription from Stripe, so delivery order does not matter.
+4. An active subscription gives the user the `member` role in the club; cancellation removes it.
+
+To try it locally with the [Stripe CLI](https://docs.stripe.com/stripe-cli)
+(`winget install Stripe.StripeCli`):
+
+```bash
+stripe login
+stripe listen --forward-to 127.0.0.1:8000/api/v1/billing/webhooks/stripe/
+# Put the printed whsec_... into .env as STRIPE_WEBHOOK_SECRET, and your test secret key
+# from https://dashboard.stripe.com/test/apikeys as STRIPE_SECRET_KEY, then:
+docker compose up -d --build --force-recreate web
+```
+
+Start a checkout through the API, open the returned URL and pay with the test card
+`4242 4242 4242 4242` (any future date, any CVC). The webhook events appear in the
+`stripe listen` window and in Django Admin under Stripe events.
+
+The test suite never calls Stripe: the gateway module is mocked, and an unmocked call fails.
 
 ## Development
 
