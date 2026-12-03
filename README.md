@@ -247,7 +247,7 @@ uv run mypy .
 ## Project layout
 
 ```text
-config/          settings (base, dev, test), urls, celery app, error handler
+config/          settings (base, dev, test), urls, celery app, error handler, OpenAPI tags
 apps/accounts/   custom User model, email login
 apps/clubs/      Club, ClubMembership (owner / admin / member role per club), seed_demo command
 apps/billing/    MembershipPlan, Subscription, Payment, StripeEvent, Stripe gateway, Celery tasks

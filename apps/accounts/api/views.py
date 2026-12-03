@@ -6,6 +6,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt import views as jwt_views
 
 from apps.accounts.models import User
 from apps.accounts.services import register_user
@@ -33,3 +34,12 @@ class MeView(APIView):
         # IsAuthenticated (the default permission) guarantees a real user here.
         user = cast(User, request.user)
         return Response(UserSerializer(user).data)
+
+
+# simplejwt's views, subclassed so they belong to this app (and its group in Swagger UI).
+class TokenView(jwt_views.TokenObtainPairView):
+    """Log in with email and password. Returns an access token and a refresh token."""
+
+
+class TokenRefreshView(jwt_views.TokenRefreshView):
+    """Exchange a refresh token for a new access token."""

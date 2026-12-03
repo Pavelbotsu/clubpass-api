@@ -1,5 +1,6 @@
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import django_stubs_ext
 import environ
@@ -102,7 +103,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
     "EXCEPTION_HANDLER": "config.api.exception_handler",
-    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "DEFAULT_SCHEMA_CLASS": "config.schema.AppTaggedAutoSchema",
 }
 
 SIMPLE_JWT = {
@@ -110,11 +111,18 @@ SIMPLE_JWT = {
     "REFRESH_TOKEN_LIFETIME": timedelta(days=1),
 }
 
-SPECTACULAR_SETTINGS = {
+SPECTACULAR_SETTINGS: dict[str, Any] = {
     "TITLE": "ClubPass API",
     "DESCRIPTION": "Membership and billing API for amateur sports clubs.",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    # Order and descriptions of the groups in Swagger UI (tags come from config.schema).
+    "TAGS": [
+        {"name": "accounts", "description": "Sign up, JWT tokens and the current user."},
+        {"name": "clubs", "description": "Clubs, members, roles and ownership transfer."},
+        {"name": "billing", "description": "Membership plans and Stripe Checkout."},
+        {"name": "events", "description": "Races and trainings, and registration for them."},
+    ],
 }
 
 STRIPE_SECRET_KEY = ensure_stripe_test_key(env("STRIPE_SECRET_KEY"))
