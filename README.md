@@ -7,8 +7,8 @@ Membership and billing API for amateur sports clubs. Clubs sell membership plans
 Stripe (test mode), Docker Compose, GitHub Actions.
 
 > Work in progress. Implemented so far: domain models with database constraints, Django Admin,
-> the REST API for accounts, clubs, plans, events and registrations, and Stripe subscriptions
-> (Checkout and webhooks). Celery tasks and the leaderboard come next.
+> the REST API for accounts, clubs, plans, events and registrations, Stripe subscriptions
+> (Checkout and webhooks) and Celery background jobs. The leaderboard comes next.
 
 ## Run locally
 
@@ -85,6 +85,19 @@ Start a checkout through the API, open the returned URL and pay with the test ca
 `stripe listen` window and in Django Admin under Stripe events.
 
 The test suite never calls Stripe: the gateway module is mocked, and an unmocked call fails.
+
+## Background jobs (Celery)
+
+Celery uses Redis as the broker. Tasks take ids and only call services.
+
+| Task | Trigger | What it does |
+|---|---|---|
+| `send_payment_receipt` | after a paid invoice webhook commits | emails a receipt, at most once per payment |
+| `resync_overdue_subscriptions` | beat, daily 03:00 UTC | re-applies Stripe's state to live subscriptions past their period end (a safety net for missed webhooks) |
+| `send_renewal_reminders` | beat, daily 08:00 UTC | emails active subscribers 3 days before renewal, once per period |
+
+Email tasks retry with backoff when the mail server fails. In development emails are printed
+by the console backend (`docker compose logs worker`). In tests Celery runs eagerly.
 
 ## Development
 
