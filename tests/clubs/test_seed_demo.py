@@ -48,6 +48,13 @@ def test_demo_users_can_log_in_with_the_demo_password(seeded: str) -> None:
     assert _user("marek@example.com").check_password(DEMO_PASSWORD)
 
 
+def test_only_the_demo_admin_can_open_django_admin(seeded: str) -> None:
+    staff = list(User.objects.filter(is_staff=True).values_list("email", flat=True))
+
+    assert staff == ["admin@example.com"]
+    assert _user("admin@example.com").is_superuser
+
+
 def test_creates_two_clubs_with_their_roles(seeded: str) -> None:
     runners = Club.objects.get(slug="riverside-runners")
     cyclists = Club.objects.get(slug="vistula-cyclists")

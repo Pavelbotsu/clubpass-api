@@ -57,14 +57,23 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS("Demo data created."))
         self.stdout.write(f"Log in with any of these emails and the password {DEMO_PASSWORD}:")
         self.stdout.write("  owner@example.com     owner of Riverside Runners")
-        self.stdout.write("  admin@example.com     admin of Riverside Runners, owner of Vistula")
+        self.stdout.write(
+            "  admin@example.com     admin of Riverside Runners, owner of Vistula, Django Admin"
+        )
         self.stdout.write("  marek@example.com     member with an active subscription")
         self.stdout.write("  kasia@example.com     member whose payment failed (past_due)")
         self.stdout.write("  outsider@example.com  logged-in user with no club")
 
     def _seed(self) -> None:
         owner = _create_user("owner@example.com", "Anna", "Kowalska")
-        admin = _create_user("admin@example.com", "Bartek", "Mazur")
+        # Superuser too, so a fresh clone can open Django Admin without createsuperuser.
+        # The API ignores is_staff: club permissions come only from ClubMembership roles.
+        admin = User.objects.create_superuser(
+            email="admin@example.com",
+            password=DEMO_PASSWORD,
+            first_name="Bartek",
+            last_name="Mazur",
+        )
         outsider = _create_user("outsider@example.com", "Olga", "Szymanska")
 
         runners = create_club(
