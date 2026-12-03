@@ -1,11 +1,13 @@
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 import stripe
+from django.core import mail
 from django.urls import reverse
 from rest_framework.test import APIClient
 
@@ -35,6 +37,8 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.django_db
 
 URL = reverse("stripe-webhook")
+
+CaptureOnCommit = Callable[[], AbstractContextManager[list[Callable[[], object]]]]
 PERIOD_END = 1_900_000_000
 
 
@@ -362,3 +366,34 @@ def test_invoice_without_subscription_is_ignored(anonymous_client: APIClient) ->
 
     assert response.status_code == 200
     assert not Payment.objects.exists()
+
+
+# Receipt email
+
+
+def test_paid_invoice_queues_receipt_only_after_commit(
+    anonymous_client: APIClient, django_capture_on_commit_callbacks: CaptureOnCommit
+) -> None:
+    SubscriptionFactory.create(stripe_subscription_id="sub_1")
+
+    with django_capture_on_commit_callbacks() as callbacks:
+        _send(anonymous_client, "invoice.paid", _invoice())
+
+    # Nothing is sent while the webhook transaction is still open.
+    assert mail.outbox == []
+    assert len(callbacks) == 1
+
+    callbacks[0]()  # what Django runs once the transaction commits
+
+    assert len(mail.outbox) == 1
+
+
+def test_failed_invoice_queues_no_receipt(
+    anonymous_client: APIClient, django_capture_on_commit_callbacks: CaptureOnCommit
+) -> None:
+    SubscriptionFactory.create(stripe_subscription_id="sub_1")
+
+    with django_capture_on_commit_callbacks() as callbacks:
+        _send(anonymous_client, "invoice.payment_failed", _invoice())
+
+    assert callbacks == []

@@ -59,6 +59,11 @@ module = ["environ", "environ.*", "celery", "celery.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+# Celery is untyped, so its @shared_task decorator counts as untyped.
+module = ["apps.*.tasks"]
+disallow_untyped_decorators = false
+
+[[tool.mypy.overrides]]
 # factory_boy is typed, but re-exports its API without __all__.
 module = ["factory", "factory.*"]
 implicit_reexport = true

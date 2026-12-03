@@ -5,6 +5,7 @@ from typing import Any
 
 import stripe
 from django.core.exceptions import ValidationError
+from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -262,7 +263,7 @@ def record_invoice(*, invoice: Mapping[str, Any], status: str) -> None:
         return  # A late "payment_failed" must not undo a payment that already went through.
 
     succeeded = status == PaymentStatus.SUCCEEDED
-    Payment.objects.update_or_create(
+    payment, _ = Payment.objects.update_or_create(
         stripe_invoice_id=invoice["id"],
         defaults={
             "subscription": subscription,
@@ -274,3 +275,48 @@ def record_invoice(*, invoice: Mapping[str, Any], status: str) -> None:
             ),
         },
     )
+    if succeeded:
+        _queue_payment_receipt(payment.pk)
+
+
+def _queue_payment_receipt(payment_id: int) -> None:
+    # Imported here: tasks.py imports this module, so a top-level import would be circular.
+    from .tasks import send_payment_receipt as send_payment_receipt_task
+
+    # on_commit: the email is queued only if the webhook transaction really commits.
+    # A rolled-back payment must never produce a receipt.
+    transaction.on_commit(lambda: send_payment_receipt_task.delay(payment_id))
+
+
+@transaction.atomic
+def send_payment_receipt(*, payment_id: int) -> bool:
+    """Email the receipt for a succeeded payment once. Returns False if nothing was sent."""
+    payment = (
+        Payment.objects.select_for_update(of=("self",))
+        .select_related("subscription__user", "subscription__plan__club")
+        .get(pk=payment_id)
+    )
+    if payment.status != PaymentStatus.SUCCEEDED or payment.receipt_sent_at is not None:
+        return False
+
+    user = payment.subscription.user
+    plan = payment.subscription.plan
+    paid_on = f"{payment.paid_at:%Y-%m-%d}" if payment.paid_at else "-"
+    send_mail(
+        subject=f"Payment receipt - {plan.club.name}",
+        message=(
+            f"Hi {user.get_full_name() or user.email},\n\n"
+            "Thank you for your payment.\n\n"
+            f"Club: {plan.club.name}\n"
+            f"Plan: {plan.name}\n"
+            f"Amount: {payment.amount_display}\n"
+            f"Paid on: {paid_on}\n"
+            f"Invoice: {payment.stripe_invoice_id}\n\n"
+            "ClubPass\n"
+        ),
+        from_email=None,  # settings.DEFAULT_FROM_EMAIL
+        recipient_list=[user.email],
+    )
+    payment.receipt_sent_at = timezone.now()
+    payment.save(update_fields=["receipt_sent_at", "updated_at"])
+    return True

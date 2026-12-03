@@ -126,6 +126,8 @@ CHECKOUT_CANCEL_URL: str = env(
     "CHECKOUT_CANCEL_URL", default="http://127.0.0.1:8000/checkout/cancel/"
 )
 
+DEFAULT_FROM_EMAIL: str = env("DEFAULT_FROM_EMAIL", default="ClubPass <no-reply@clubpass.local>")
+
 CELERY_BROKER_URL: str = env("CELERY_BROKER_URL")
 CELERY_TASK_ALWAYS_EAGER = False
 CELERY_TIMEZONE = "UTC"

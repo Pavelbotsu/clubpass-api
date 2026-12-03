@@ -145,6 +145,8 @@ class Payment(models.Model):
     status = models.CharField(max_length=10, choices=PaymentStatus.choices)
     stripe_invoice_id = models.CharField(max_length=255, unique=True)
     paid_at = models.DateTimeField(null=True, blank=True)
+    # Set when the receipt email went out, so a retried task never sends it twice.
+    receipt_sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
