@@ -25,7 +25,8 @@ jobs:
           --health-retries 10
 
     env:
-      SECRET_KEY: ci-only-not-a-secret
+      # JWTs are signed with this key, and PyJWT warns about HMAC keys shorter than 32 bytes.
+      SECRET_KEY: ci-only-not-a-secret-but-long-enough-for-jwt
       DATABASE_URL: postgres://clubpass:clubpass@127.0.0.1:5432/clubpass
       # Celery runs tasks eagerly in tests, so no Redis service is needed; settings still require the URL.
       CELERY_BROKER_URL: redis://127.0.0.1:6379/0
