@@ -3,6 +3,7 @@ from pathlib import Path
 
 import django_stubs_ext
 import environ
+from celery.schedules import crontab
 from django.core.exceptions import ImproperlyConfigured
 
 # Lets Django classes take type parameters at runtime (e.g. UserAdmin[User]) for strict mypy.
@@ -131,4 +132,14 @@ DEFAULT_FROM_EMAIL: str = env("DEFAULT_FROM_EMAIL", default="ClubPass <no-reply@
 CELERY_BROKER_URL: str = env("CELERY_BROKER_URL")
 CELERY_TASK_ALWAYS_EAGER = False
 CELERY_TIMEZONE = "UTC"
-CELERY_BEAT_SCHEDULE: dict[str, dict[str, object]] = {}
+CELERY_BEAT_SCHEDULE: dict[str, dict[str, object]] = {
+    # Before the reminders, so they are based on fresh subscription state.
+    "resync-overdue-subscriptions": {
+        "task": "apps.billing.tasks.resync_overdue_subscriptions",
+        "schedule": crontab(hour=3, minute=0),
+    },
+    "send-renewal-reminders": {
+        "task": "apps.billing.tasks.send_renewal_reminders",
+        "schedule": crontab(hour=8, minute=0),
+    },
+}

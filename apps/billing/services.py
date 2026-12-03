@@ -1,12 +1,13 @@
 import logging
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import stripe
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
+from django.db.models import F
 from django.utils import timezone
 
 from apps.accounts.models import User
@@ -320,3 +321,79 @@ def send_payment_receipt(*, payment_id: int) -> bool:
     payment.receipt_sent_at = timezone.now()
     payment.save(update_fields=["receipt_sent_at", "updated_at"])
     return True
+
+
+# Scheduled jobs (Celery beat)
+
+RENEWAL_REMINDER_DAYS = 3
+
+
+def send_renewal_reminders(*, now: datetime | None = None) -> int:
+    """Email active subscribers whose renewal is close. Returns how many emails were sent."""
+    now = timezone.now() if now is None else now
+    due_ids = list(
+        # The (status, current_period_end) index serves this query.
+        Subscription.objects.filter(
+            status=SubscriptionStatus.ACTIVE,
+            cancel_at_period_end=False,
+            current_period_end__gt=now,
+            current_period_end__lte=now + timedelta(days=RENEWAL_REMINDER_DAYS),
+        )
+        .exclude(reminder_sent_for_period_end=F("current_period_end"))
+        .values_list("pk", flat=True)
+    )
+    return sum(_send_renewal_reminder(subscription_id) for subscription_id in due_ids)
+
+
+@transaction.atomic
+def _send_renewal_reminder(subscription_id: int) -> bool:
+    # Lock and check again: if the batch is retried after a mail error, people who already
+    # got their reminder are skipped.
+    subscription = (
+        Subscription.objects.select_for_update(of=("self",))
+        .select_related("user", "plan__club")
+        .get(pk=subscription_id)
+    )
+    period_end = subscription.current_period_end
+    if period_end is None or subscription.reminder_sent_for_period_end == period_end:
+        return False
+
+    user = subscription.user
+    plan = subscription.plan
+    send_mail(
+        subject=f"Your {plan.club.name} membership renews on {period_end:%Y-%m-%d}",
+        message=(
+            f"Hi {user.get_full_name() or user.email},\n\n"
+            f"Your plan {plan.name} ({plan.price_display}) renews automatically "
+            f"on {period_end:%Y-%m-%d}.\n"
+            "If you do not want to renew, cancel before that date.\n\n"
+            "ClubPass\n"
+        ),
+        from_email=None,  # settings.DEFAULT_FROM_EMAIL
+        recipient_list=[user.email],
+    )
+    subscription.reminder_sent_for_period_end = period_end
+    subscription.save(update_fields=["reminder_sent_for_period_end", "updated_at"])
+    return True
+
+
+def resync_overdue_subscriptions(*, now: datetime | None = None) -> int:
+    """Safety net for missed webhooks: re-apply Stripe's state to live subscriptions whose
+    period has ended. Stripe stays the source of truth; nothing is canceled locally.
+    """
+    now = timezone.now() if now is None else now
+    overdue = Subscription.objects.filter(
+        status__in=LIVE_SUBSCRIPTION_STATUSES, current_period_end__lt=now
+    ).values_list("stripe_subscription_id", flat=True)
+
+    synced = 0
+    for stripe_subscription_id in list(overdue):
+        try:
+            with transaction.atomic():
+                sync_subscription(stripe_subscription_id=stripe_subscription_id)
+        except stripe.StripeError:
+            # One failing call must not stop the rest; tomorrow's run tries again.
+            logger.exception("Could not re-sync subscription %s", stripe_subscription_id)
+            continue
+        synced += 1
+    return synced
